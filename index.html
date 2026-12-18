@@ -425,6 +425,12 @@
     color: #9ca3af;
   }
   .highlight { background: #fef3c7; }
+  .pco-only { display: none; }
+  body.pco-mode .pco-only { display: revert; }
+  .b-item.winter .b-val { color: #0e7490; }
+  .winter-box { margin-top: 14px; background: linear-gradient(90deg,#ecfeff,#f0f9ff); border: 1px solid #a5f3fc; border-left: 4px solid #06b6d4; border-radius: 10px; padding: 10px 14px; font-size: 0.82rem; }
+  .winter-box h4 { font-size: 0.85rem; color: #0e7490; margin-bottom: 4px; }
+  .winter-tag { display: inline-block; background: #06b6d4; color: #fff; font-size: 0.6rem; font-weight: 700; padding: 1px 6px; border-radius: 8px; vertical-align: middle; }
   .benefit-strip {
     display: flex; align-items: center; gap: 4px;
     padding: 8px 10px;
@@ -506,6 +512,7 @@
             <th>Milestone SHA Coins</th>
             <th>Month SHA Coins</th>
             <th>Month Coupon Value (All)</th>
+            <th class="pco-only">❄️ Winter Bonanza (₹)</th>
           </tr>
         </thead>
         <tbody id="resultBody"></tbody>
@@ -517,6 +524,7 @@
             <td id="totalMilestone" style="font-weight:700;"></td>
             <td id="grandTotal" style="font-weight:800;color:var(--shell-red);font-size:1.05rem;"></td>
             <td id="totalCouponAll" class="coupon-col" style="font-weight:800;"></td>
+            <td id="totalWinter" class="pco-only" style="font-weight:800;color:#0e7490;"></td>
           </tr>
         </tfoot>
       </table>
@@ -539,6 +547,10 @@
           <tbody></tbody>
         </table>
       </div>
+    </div>
+    <div class="winter-box pco-only">
+      <h4>❄️ Winter Bonanza <span class="winter-tag">HX8 + SUV</span></h4>
+      On every <strong>5 scans</strong> of HX8 or SUV (combined), earn <strong>₹400 extra</strong>. Maximum <strong>₹2,400</strong> under the Winter Bonanza scheme.
     </div>
   </div>
 
@@ -646,6 +658,7 @@ const PROGRAMS = {
   }
 };
 
+const WINTER = { brands: ["HX8", "SUV"], scansPerSlab: 5, rewardPerSlab: 400, maxReward: 2400 };
 let current = "cvo";
 let rowCounter = 0;
 
@@ -680,6 +693,8 @@ function buildMonths() {
         <div class="b-item milestone"><div class="b-label">Milestone Bonus</div><div class="b-val b-milestone">0</div></div>
         <div class="b-op">+</div>
         <div class="b-item coins"><div class="b-label">SHA Coins</div><div class="b-val b-coins">0</div></div>
+        <div class="b-op pco-only">+</div>
+        <div class="b-item winter pco-only"><div class="b-label">❄️ Winter Bonanza</div><div class="b-val b-winter">0</div></div>
         <div class="b-op">=</div>
         <div class="b-item total"><div class="b-label">Total Benefit</div><div class="b-val b-total">0</div></div>
       </div>
@@ -884,6 +899,7 @@ function recalcRow(rowId) {
   row.dataset.units = units;
   row.dataset.sha = lineSHA;
   row.dataset.packs = packs;
+  row.dataset.brand = brandOf(row);
 
   updateMonthTotals(row.dataset.month);
 }
@@ -943,10 +959,11 @@ function computeResults(prog) {
   const monthsData = [];
 
   for (let m = 1; m <= 3; m++) {
-    let focusUnits = 0, focusSHA = 0, mainUnits = 0, mainSHA = 0;
+    let focusUnits = 0, focusSHA = 0, mainUnits = 0, mainSHA = 0, winterScans = 0;
     document.querySelectorAll(`.product-row[data-month="${m}"]`).forEach(row => {
       const units = parseFloat(row.dataset.units) || 0;
       const sha = parseFloat(row.dataset.sha) || 0;
+      if (current === "pco" && WINTER.brands.includes(row.dataset.brand)) winterScans += units;
       if (row.dataset.cat === "focus") {
         focusUnits += units;
         focusSHA += sha;
@@ -964,13 +981,14 @@ function computeResults(prog) {
       focusedCapped: focusUnitsCapped,
       focusSHA,
       mainSHA,
-      focusSHAForBonus
+      focusSHAForBonus,
+      winterScans
     });
   }
 
   let streak = 0;
   const results = [];
-  let totalBonus = 0, totalMilestone = 0, totalFocusCoupon = 0, totalCouponAll = 0;
+  let totalBonus = 0, totalMilestone = 0, totalFocusCoupon = 0, totalCouponAll = 0, totalWinter = 0;
 
   for (let i = 0; i < 3; i++) {
     const d = monthsData[i];
@@ -988,6 +1006,12 @@ function computeResults(prog) {
     const bonusSHA = Math.round(d.focusSHAForBonus * (rate / 100));
     const milestoneSHA = getMilestonePayout(d.focused, prog);
     const monthTotal = bonusSHA + milestoneSHA;
+    let winter = 0;
+    if (current === "pco") {
+      const raw = Math.floor(d.winterScans / WINTER.scansPerSlab) * WINTER.rewardPerSlab;
+      winter = Math.max(0, Math.min(raw, WINTER.maxReward - totalWinter));
+    }
+    totalWinter += winter;
 
     totalBonus += bonusSHA;
     totalMilestone += milestoneSHA;
@@ -996,7 +1020,7 @@ function computeResults(prog) {
 
     results.push({
       month: i + 1,
-      totalBenefit: Math.round(d.focusSHA + d.mainSHA) + bonusSHA + milestoneSHA,
+      totalBenefit: Math.round(d.focusSHA + d.mainSHA) + bonusSHA + milestoneSHA + winter,
       overall: d.overall,
       focused: d.focused,
       tier: tier ? tier.name : "None",
@@ -1007,11 +1031,13 @@ function computeResults(prog) {
       bonusSHA,
       milestoneSHA,
       monthTotal,
+      winter,
+      winterScans: d.winterScans,
       missed: !tier
     });
   }
 
-  return { results, totalBonus, totalMilestone, totalFocusCoupon, totalCouponAll };
+  return { results, totalBonus, totalMilestone, totalFocusCoupon, totalCouponAll, totalWinter };
 }
 
 function renderMonthBenefits() {
@@ -1022,13 +1048,14 @@ function renderMonthBenefits() {
     el.querySelector(".b-coupon").textContent = r.couponAll;
     el.querySelector(".b-milestone").textContent = r.milestoneSHA;
     el.querySelector(".b-coins").textContent = r.bonusSHA;
+    el.querySelector(".b-winter").textContent = r.winter;
     el.querySelector(".b-total").textContent = r.totalBenefit;
   });
 }
 
 function calculate() {
   const prog = PROGRAMS[current];
-  const { results, totalBonus, totalMilestone, totalFocusCoupon, totalCouponAll } = computeResults(prog);
+  const { results, totalBonus, totalMilestone, totalFocusCoupon, totalCouponAll, totalWinter } = computeResults(prog);
 
   const dec = current === "cvo" ? 1 : 0;
   document.getElementById("resultBody").innerHTML = results.map(r => {
@@ -1045,6 +1072,7 @@ function calculate() {
       <td>${r.milestoneSHA}</td>
       <td><strong>${r.monthTotal}</strong></td>
       <td class="coupon-col">${r.couponAll}</td>
+      <td class="pco-only" style="color:#0e7490;font-weight:700;">${r.winter}<div style="font-size:0.62rem;color:#6b7280;font-weight:500;">${r.winterScans} scans</div></td>
     </tr>`;
   }).join("");
 
@@ -1053,21 +1081,23 @@ function calculate() {
   document.getElementById("grandTotal").textContent = totalBonus + totalMilestone;
   document.getElementById("totalFocusCoupon").textContent = totalFocusCoupon;
   document.getElementById("totalCouponAll").textContent = totalCouponAll;
+  document.getElementById("totalWinter").textContent = totalWinter;
 
   document.getElementById("summaryStats").innerHTML = `
-    <div class="stat"><div class="value">${totalCouponAll + totalMilestone + totalBonus}</div><div class="label">Total Benefit (Quarter)</div></div>
+    <div class="stat"><div class="value">${totalCouponAll + totalMilestone + totalBonus + totalWinter}</div><div class="label">Total Benefit (Quarter)</div></div>
     <div class="stat"><div class="value">${totalBonus}</div><div class="label">🪙 SHA Coins (Quarter)</div></div>
     <div class="stat"><div class="value">${totalMilestone}</div><div class="label">Milestone Bonus</div></div>
     <div class="stat coupon"><div class="value">${totalCouponAll}</div><div class="label">🎟 Coupon Value (Quarter)</div></div>
+    ${current === "pco" ? `<div class="stat"><div class="value" style="color:#0e7490;">${totalWinter}</div><div class="label">❄️ Winter Bonanza (Quarter)</div></div>` : ""}
     <div class="stat"><div class="value">${results.filter(r => !r.missed).length}/3</div><div class="label">Qualifying Months</div></div>
   `;
 
   document.getElementById("resultNote").innerHTML = [
-    `<strong>Total Benefit = Coupon Value + Milestone Bonus + SHA Coins.</strong>`,
+    `<strong>Total Benefit = Coupon Value + Milestone Bonus + SHA Coins${current === "pco" ? " + Winter Bonanza" : ""}.</strong>`,
     `Tier bonus SHA Coins = Focus Coupon Value × bonus rate. Milestone SHA Coins are fixed and independent of tier.`,
     current === "cvo"
       ? `CVO: Coupon Value = (Coupon ÷ Pack Size) × Total Litres.`
-      : `PCMO: 1 pack = 1 scan, Coupon Value = Coupon × No. of Packs.`,
+      : `PCMO: 1 pack = 1 scan, Coupon Value = Coupon × No. of Packs. Winter Bonanza: ₹${WINTER.rewardPerSlab} extra on every ${WINTER.scansPerSlab} combined HX8 + SUV scans, max ₹${WINTER.maxReward.toLocaleString("en-IN")} for the scheme.`,
     `Focused incentive capped at ${prog.cap} ${prog.unit}/month.`,
     `A missed month resets the bonus rate to Month 1.`
   ].join(" ");
